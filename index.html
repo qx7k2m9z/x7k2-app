@@ -21164,8 +21164,8 @@ React keys must be passed directly to JSX without using spread:
   }
 
   // ---------- NumberLink ----------
-  var NUMLINK_CONF = { 1: { size: 6, pairs: 5, time: 90 }, 2: { size: 7, pairs: 6, time: 120 }, 3: { size: 8, pairs: 8, time: 180 } };
-  var NUMLINK_COLORS = ["#e02424", "#1d9bf0", "#65a30d", "#f59e0b", "#ec4899", "#14b8a6", "#8b5cf6", "#f97316"];
+  var NUMLINK_CONF = { 1: { size: 6, pairs: 7, time: 90 }, 2: { size: 7, pairs: 8, time: 120 }, 3: { size: 8, pairs: 10, time: 180 } };
+  var NUMLINK_COLORS = ["#e02424", "#1d9bf0", "#65a30d", "#f59e0b", "#ec4899", "#14b8a6", "#8b5cf6", "#f97316", "#a16207", "#0f766e"];
   function nlHamiltonian(size) {
     const seq = [];
     for (let y = 0; y < size; y++) {
@@ -21201,7 +21201,7 @@ React keys must be passed directly to JSX without using spread:
     }
     return seq;
   }
-  function nlGenerate(size, pairs) {
+  function nlGenerateOnce(size, pairs) {
     const seq = nlHamiltonian(size);
     const total = size * size;
     const lens = Array(pairs).fill(3);
@@ -21222,6 +21222,36 @@ React keys must be passed directly to JSX without using spread:
       ends[chunk[chunk.length - 1]] = k;
     }
     return { ends, sol };
+  }
+  function nlDifficultyScore(sol, size) {
+    let score = 0;
+    for (const path of sol) {
+      const a = path[0], b = path[path.length - 1];
+      const man = Math.abs(a % size - b % size) + Math.abs(Math.floor(a / size) - Math.floor(b / size));
+      score += (path.length - 1) / Math.max(1, man);
+      let prevDir = -1;
+      for (let i = 1; i < path.length; i++) {
+        const d = path[i] - path[i - 1];
+        const dir = d === 1 ? 0 : d === -1 ? 1 : d === size ? 2 : 3;
+        if (prevDir !== -1 && dir !== prevDir)
+          score += 0.25;
+        prevDir = dir;
+      }
+    }
+    return score;
+  }
+  function nlGenerate(size, pairs) {
+    let best = null;
+    let bestScore = -1;
+    for (let i = 0; i < 24; i++) {
+      const cand = nlGenerateOnce(size, pairs);
+      const s = nlDifficultyScore(cand.sol, size);
+      if (s > bestScore) {
+        bestScore = s;
+        best = cand;
+      }
+    }
+    return best;
   }
   function NumLinkChallenge({ band, onFinish, gate, failRevealSeq, onAnswerClose, cid }) {
     const conf = NUMLINK_CONF[band] || NUMLINK_CONF[1];
@@ -22125,16 +22155,8 @@ React keys must be passed directly to JSX without using spread:
   // src/App.tsx
   var jsx_dev_runtime2 = __toESM(require_jsx_dev_runtime());
   var CHALLENGE_TYPES = ["rhythm", "shogi", "rush", "match", "lights", "river", "hitblow", "stroke", "numlink", "slide", "hanoi", "engquiz", "kanjiquiz"];
-  var GATE_TYPE_WEIGHTS = { rhythm: 1, shogi: 12, rush: 1, match: 1, lights: 1, river: 1, hitblow: 1, stroke: 1, numlink: 1, slide: 1, hanoi: 1, engquiz: 1, kanjiquiz: 1 };
   function pickGateType() {
-    const total = CHALLENGE_TYPES.reduce((a, t) => a + (GATE_TYPE_WEIGHTS[t] ?? 1), 0);
-    let r = Math.random() * total;
-    for (const t of CHALLENGE_TYPES) {
-      r -= GATE_TYPE_WEIGHTS[t] ?? 1;
-      if (r < 0)
-        return t;
-    }
-    return CHALLENGE_TYPES[0];
+    return CHALLENGE_TYPES[Math.floor(Math.random() * CHALLENGE_TYPES.length)];
   }
   function sanitizeChallengeMode(m) {
     return CHALLENGE_TYPES.includes(m) ? m : "random";
@@ -22157,7 +22179,7 @@ React keys must be passed directly to JSX without using spread:
     if (type === "stroke")
       return `点と線でできた図形を、指を離さず、同じ線を2度なぞらずに、すべての線をなぞればクリアです。一度通った線は緑に変わります。行き詰まったら「1つ戻す」「やり直し」ボタンで再挑戦できます。制限時間は帯により90〜150秒。図形は一筆書き可能（奇数本の線が集まる点が0個）な形だけを生成しています。`;
     if (type === "numlink")
-      return `同じ数字のペアを指でなぞって線でつなぎ、すべてのマスを線で埋め尽くせばクリアです。線同士が交差・重複することはありません。制限時間は帯により90〜180秒（易しい帯：6×6・5ペア／普通帯：7×7・6ペア／難しい帯：8×8・8ペア）。数字のマスをタップすると、その色の線を引き直せます。問題は盤面全体をパスで敷き詰めた解から作るため、必ずクリアできます。`;
+      return `同じ数字のペアを指でなぞって線でつなぎ、すべてのマスを線で埋め尽くせばクリアです。線同士が交差・重複することはありません。制限時間は帯により90〜180秒（易しい帯：6×6・7ペア／普通帯：7×7・8ペア／難しい帯：8×8・10ペア）。数字のマスをタップすると、その色の線を引き直せます。問題は盤面全体をパスで敷き詰めた解から作るため、必ずクリアできます。`;
     if (type === "slide")
       return `空きマスに隣接する数字パネルをタップしてスライドさせ、左上から順に数字を並べ替えればクリアです。手数と残り時間を表示します。制限時間制です（易しい帯：3×3・シャッフル少なめ／普通帯：3×3・シャッフル多め／難しい帯：4×4）。問題は完成形から実際に動かして作るため、必ず解けます。`;
     if (type === "hanoi")
@@ -22193,7 +22215,7 @@ React keys must be passed directly to JSX without using spread:
     if (type === "stroke")
       return ["点7・線13本前後／制限時間90秒", "点8・線17本前後／制限時間120秒", "点10・線24本前後／制限時間150秒"][level - 1] ?? "";
     if (type === "numlink")
-      return ["6×6・5ペア／制限時間90秒", "7×7・6ペア／制限時間120秒", "8×8・8ペア／制限時間180秒"][level - 1] ?? "";
+      return ["6×6・7ペア／制限時間90秒", "7×7・8ペア／制限時間120秒", "8×8・10ペア／制限時間180秒"][level - 1] ?? "";
     if (type === "engquiz")
       return ["大学・TOEICレベル／3問／制限時間60秒", "大学・TOEICレベル／3問／制限時間60秒", "大学・TOEICレベル／3問／制限時間60秒"][level - 1] ?? "";
     if (type === "kanjiquiz")
@@ -22367,16 +22389,7 @@ React keys must be passed directly to JSX without using spread:
       if (!flow || flow.gate === "practice" || flow.phase !== "playing" || flow.rerolled)
         return;
       const others = CHALLENGE_TYPES.filter((t) => t !== flow.type);
-      const totalW = others.reduce((a, t) => a + (GATE_TYPE_WEIGHTS[t] ?? 1), 0);
-      let rr = Math.random() * totalW;
-      let type = others[others.length - 1];
-      for (const t of others) {
-        rr -= GATE_TYPE_WEIGHTS[t] ?? 1;
-        if (rr < 0) {
-          type = t;
-          break;
-        }
-      }
+      const type = others[Math.floor(Math.random() * others.length)];
       const band = flow.milestone ? BAND_MAX[type] : 1 + Math.floor(Math.random() * BAND_MAX[type]);
       setFlow({ ...flow, type, band, phase: "playing", result: null, rerolled: true, cid: newEventId() });
       setFailAnswerSeq(0);
