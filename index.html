@@ -21164,7 +21164,7 @@ React keys must be passed directly to JSX without using spread:
   }
 
   // ---------- NumberLink ----------
-  var NUMLINK_CONF = { 1: { size: 7, pairs: 7, time: 90 }, 2: { size: 8, pairs: 8, time: 120 }, 3: { size: 9, pairs: 10, time: 180 } };
+  var NUMLINK_CONF = { 1: { size: 7, pairs: 5, time: 90 }, 2: { size: 8, pairs: 6, time: 120 }, 3: { size: 9, pairs: 6, time: 180 } };
   var NUMLINK_COLORS = ["#e02424", "#1d9bf0", "#65a30d", "#f59e0b", "#ec4899", "#14b8a6", "#8b5cf6", "#f97316", "#a16207", "#0f766e"];
   function nlHamiltonian(size) {
     const seq = [];
@@ -21201,15 +21201,91 @@ React keys must be passed directly to JSX without using spread:
     }
     return seq;
   }
-  function nlGenerateOnce(size, pairs) {
-    const seq = nlHamiltonian(size);
+  function nlHamiltonianDFS(size, deadline) {
     const total = size * size;
-    const lens = Array(pairs).fill(3);
-    let rem = total - 3 * pairs;
-    let guard = 0;
-    while (rem > 0 && guard++ < 1000) {
-      const k = Math.floor(Math.random() * pairs);
-      if (lens[k] < 11) { lens[k]++; rem--; }
+    const visited = new Uint8Array(total);
+    const path = [];
+    let steps = 0;
+    let aborted = false;
+    const LIMIT = 200000;
+    function dfs(cell) {
+      if (aborted)
+        return false;
+      if (++steps > LIMIT) {
+        aborted = true;
+        return false;
+      }
+      if ((steps & 1023) === 0 && Date.now() > deadline) {
+        aborted = true;
+        return false;
+      }
+      visited[cell] = 1;
+      path.push(cell);
+      if (path.length === total)
+        return true;
+      const x = cell % size, y = Math.floor(cell / size);
+      const raw = [];
+      if (x > 0) raw.push(cell - 1);
+      if (x < size - 1) raw.push(cell + 1);
+      if (y > 0) raw.push(cell - size);
+      if (y < size - 1) raw.push(cell + size);
+      const cands = [];
+      for (const nb of raw) {
+        if (visited[nb])
+          continue;
+        const nx = nb % size, ny = Math.floor(nb / size);
+        let deg = 0;
+        if (nx > 0 && !visited[nb - 1]) deg++;
+        if (nx < size - 1 && !visited[nb + 1]) deg++;
+        if (ny > 0 && !visited[nb - size]) deg++;
+        if (ny < size - 1 && !visited[nb + size]) deg++;
+        cands.push([deg, nb]);
+      }
+      for (let i = cands.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const t = cands[i];
+        cands[i] = cands[j];
+        cands[j] = t;
+      }
+      cands.sort((a, b) => a[0] - b[0]);
+      for (const c of cands) {
+        if (dfs(c[1]))
+          return true;
+        if (aborted)
+          break;
+      }
+      visited[cell] = 0;
+      path.pop();
+      return false;
+    }
+    let start = Math.floor(Math.random() * total);
+    if (total % 2 === 1) {
+      const sx = start % size, sy = Math.floor(start / size);
+      if ((sx + sy) % 2 === 1)
+        start = start + (sx > 0 ? -1 : 1);
+    }
+    if (dfs(start))
+      return path.slice();
+    return null;
+  }
+  function nlHamiltonianPath(size, deadline) {
+    for (let t = 0; t < 30; t++) {
+      const p = nlHamiltonianDFS(size, deadline);
+      if (p)
+        return p;
+      if (Date.now() > deadline)
+        break;
+    }
+    return nlHamiltonian(size);
+  }
+  function nlGenerateOnce(size, pairs, seq) {
+    const total = size * size;
+    const minLen = size >= 9 ? 6 : 5;
+    const lens = Array(pairs).fill(minLen);
+    let rem = total - minLen * pairs;
+    while (rem > 0) {
+      lens[Math.floor(Math.random() * pairs)]++;
+      rem--;
     }
     const ends = {};
     const sol = [];
@@ -21224,49 +21300,51 @@ React keys must be passed directly to JSX without using spread:
     return { ends, sol };
   }
   function nlDifficultyScore(sol, size) {
-    let score = 0;
+    let turns = 0;
+    let manSum = 0;
+    let detourSum = 0;
+    let straightSteps = 0;
     for (const path of sol) {
       const a = path[0], b = path[path.length - 1];
       const man = Math.abs(a % size - b % size) + Math.abs(Math.floor(a / size) - Math.floor(b / size));
-      score += (path.length - 1) / Math.max(1, man);
+      manSum += man;
+      detourSum += (path.length - 1) - man;
       let prevDir = -1;
-      let runLen = 0;
-      let maxRun = 0;
-      let straightSteps = 0;
-      let turns = 0;
       for (let i = 1; i < path.length; i++) {
         const d = path[i] - path[i - 1];
         const dir = d === 1 ? 0 : d === -1 ? 1 : d === size ? 2 : 3;
-        if (prevDir === -1) {
-          runLen = 1;
-        } else if (dir === prevDir) {
-          runLen++;
-          straightSteps++;
-        } else {
-          turns++;
-          runLen = 1;
+        if (prevDir !== -1) {
+          if (dir === prevDir)
+            straightSteps++;
+          else
+            turns++;
         }
-        if (runLen > maxRun)
-          maxRun = runLen;
         prevDir = dir;
       }
-      score += turns * 0.3;
-      score -= maxRun * 0.45;
-      score -= straightSteps * 0.12;
     }
-    return score;
+    return turns * 1.0 + manSum * 0.8 + detourSum * 0.3 - straightSteps * 0.25;
   }
   function nlGenerate(size, pairs) {
     let best = null;
     let bestScore = -Infinity;
-    for (let i = 0; i < 64; i++) {
-      const cand = nlGenerateOnce(size, pairs);
-      const s = nlDifficultyScore(cand.sol, size);
-      if (s > bestScore) {
-        bestScore = s;
-        best = cand;
+    const deadline = Date.now() + 700;
+    let made = 0;
+    while (made < 60) {
+      const seq = nlHamiltonianPath(size, deadline);
+      for (let c = 0; c < 6 && made < 60; c++) {
+        const cand = nlGenerateOnce(size, pairs, seq);
+        const s = nlDifficultyScore(cand.sol, size);
+        if (s > bestScore) {
+          bestScore = s;
+          best = cand;
+        }
+        made++;
       }
+      if (Date.now() > deadline)
+        break;
     }
+    if (!best)
+      best = nlGenerateOnce(size, pairs, nlHamiltonian(size));
     return best;
   }
   function NumLinkChallenge({ band, onFinish, gate, failRevealSeq, onAnswerClose, cid }) {
@@ -22207,7 +22285,7 @@ React keys must be passed directly to JSX without using spread:
     if (type === "stroke")
       return `点と線でできた図形を、指を離さず、同じ線を2度なぞらずに、すべての線をなぞればクリアです。一度通った線は緑に変わります。行き詰まったら「1つ戻す」「やり直し」ボタンで再挑戦できます。制限時間は帯により90〜150秒。図形は一筆書き可能（奇数本の線が集まる点が0個）な形だけを生成しています。`;
     if (type === "numlink")
-      return `同じ数字のペアを指でなぞって線でつなぎ、すべてのマスを線で埋め尽くせばクリアです。線同士が交差・重複することはありません。制限時間は帯により90〜180秒（易しい帯：7×7・7ペア／普通帯：8×8・8ペア／難しい帯：9×9・10ペア）。数字のマスをタップすると、その色の線を引き直せます。問題は盤面全体をパスで敷き詰めた解から作るため、必ずクリアできます。`;
+      return `同じ数字のペアを指でなぞって線でつなぎ、すべてのマスを線で埋め尽くせばクリアです。線同士が交差・重複することはありません。制限時間は帯により90〜180秒（易しい帯：7×7・5ペア／普通帯：8×8・6ペア／難しい帯：9×9・6ペア）。数字のマスをタップすると、その色の線を引き直せます。問題は盤面全体をパスで敷き詰めた解から作るため、必ずクリアできます。`;
     if (type === "slide")
       return `空きマスに隣接する数字パネルをタップしてスライドさせ、左上から順に数字を並べ替えればクリアです。手数と残り時間を表示します。制限時間制です（易しい帯：3×3・シャッフル少なめ／普通帯：3×3・シャッフル多め／難しい帯：4×4）。問題は完成形から実際に動かして作るため、必ず解けます。`;
     if (type === "hanoi")
@@ -22243,7 +22321,7 @@ React keys must be passed directly to JSX without using spread:
     if (type === "stroke")
       return ["点7・線13本前後／制限時間90秒", "点8・線17本前後／制限時間120秒", "点10・線24本前後／制限時間150秒"][level - 1] ?? "";
     if (type === "numlink")
-      return ["7×7・7ペア／制限時間90秒", "8×8・8ペア／制限時間120秒", "9×9・10ペア／制限時間180秒"][level - 1] ?? "";
+      return ["7×7・5ペア／制限時間90秒", "8×8・6ペア／制限時間120秒", "9×9・6ペア／制限時間180秒"][level - 1] ?? "";
     if (type === "engquiz")
       return ["大学・TOEICレベル／3問／制限時間60秒", "大学・TOEICレベル／3問／制限時間60秒", "大学・TOEICレベル／3問／制限時間60秒"][level - 1] ?? "";
     if (type === "kanjiquiz")
