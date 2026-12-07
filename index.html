@@ -54,12 +54,17 @@ html, body { margin: 0; padding: 0; background: var(--bg); overscroll-behavior: 
       // X directly. Detection uses the same UA rule as the compat above
       // (AppleWebKit + Mobile, no "Safari/" token) but intentionally has no
       // window.top check: the app is also used inside the probe3 wrapper's
-      // iframe, where the UA rule must still apply. Normal environments
-      // (Safari, home-screen standalone) keep https://x.com unchanged.
+      // iframe, where the UA rule must still apply. Additionally, when the
+      // page is opened with the URL parameter gate=1 (the Gate host script
+      // appends it), it is treated as embedded regardless of the UA, since
+      // the UA rule no longer matches on current devices. Normal
+      // environments (Safari, home-screen standalone) keep
+      // https://x.com unchanged.
       (function () {
         try {
           var ua = navigator.userAgent || "";
-          var isEmbeddedWebView = ua.indexOf("Safari/") === -1 && ua.indexOf("Mobile") !== -1 && ua.indexOf("AppleWebKit") !== -1;
+          var inGate = /[?&]gate=1(&|$)/.test(location.search);
+          var isEmbeddedWebView = inGate || (ua.indexOf("Safari/") === -1 && ua.indexOf("Mobile") !== -1 && ua.indexOf("AppleWebKit") !== -1);
           window.__isEmbeddedWebView = isEmbeddedWebView;
           window.__xOpenHref = isEmbeddedWebView ? "https://qx7k2m9z.github.io/x7k2-app/go-x-signal" : "https://x.com";
         } catch (e) {
